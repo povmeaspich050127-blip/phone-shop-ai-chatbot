@@ -240,7 +240,7 @@
       </div>
       <div style="display:flex; gap:6px; align-items:center;">
         <button id="ttsToggleBtn" class="btn-clear" onclick="toggleTTS()" title="បើក/បិទសំឡេង AI">🔊 សំឡេង៖ បើក</button>
-        <button id="ttsGenderBtn" class="btn-clear" onclick="toggleTTSGender()" title="ប្តូរសំឡេងប្រុស/ស្រី">👩 ស្រី</button>
+        <button id="ttsGenderBtn" class="btn-clear" onclick="toggleTTSGender()" title="ចុចដើម្បីប្តូរ Auto / ប្រុស / ស្រី">🤖 Auto</button>
         <button class="btn-clear" onclick="clearChat()">សម្អាតសារ</button>
       </div>
     </div>
@@ -437,24 +437,35 @@
   
     // === TTS & Voice Controls (Clean, Zero Syntax Errors) ===
     let ttsEnabled = true;
-    let ttsGender = 'female';
-    let currentAudio = new Audio();
-    currentAudio.preload = 'auto';
-    let ttsQueue = [];
-    let ttsSessionId = 0;
+    let ttsGender = 'female';      // active voice: 'female' or 'male'
+    let genderMode = 'auto';       // 'auto' | 'male' | 'female'
 
-    function toggleTTS() {
-      ttsEnabled = !ttsEnabled;
-      const btn = document.getElementById('ttsToggleBtn');
-      if (btn) btn.textContent = ttsEnabled ? '🔊 សំឡេង៖ បើក' : '🔇 សំឡេង៖ បិទ';
-      if (!ttsEnabled) stopSpeaking();
+    function updateGenderBtnUI() {
+      const btn = document.getElementById('ttsGenderBtn');
+      if (!btn) return;
+      if (genderMode === 'auto') {
+        btn.textContent = ttsGender === 'female' ? '🤖 Auto (👩)' : '🤖 Auto (👨)';
+      } else if (genderMode === 'male') {
+        btn.textContent = '👨 ប្រុស (Lock)';
+      } else {
+        btn.textContent = '👩 ស្រី (Lock)';
+      }
     }
 
     function toggleTTSGender() {
-      ttsGender = ttsGender === 'female' ? 'male' : 'female';
-      const btn = document.getElementById('ttsGenderBtn');
-      if (btn) btn.textContent = ttsGender === 'female' ? '👩 ស្រី' : '👨 ប្រុស';
+      if (genderMode === 'auto') {
+        genderMode = 'male';
+        ttsGender = 'male';
+      } else if (genderMode === 'male') {
+        genderMode = 'female';
+        ttsGender = 'female';
+      } else {
+        genderMode = 'auto';
+      }
+      updateGenderBtnUI();
     }
+
+    
 
     function stopSpeaking() {
       ttsSessionId++;
@@ -512,10 +523,16 @@
       const chunk = ttsQueue[0];
 
       if (isKhmer) {
-        currentAudio.src = '/api/tts?lang=km&text=' + encodeURIComponent(chunk);
+        currentAudio.src = '/api/tts?lang=km&gender=' + ttsGender + '&text=' + encodeURIComponent(chunk);
         currentAudio.volume = 1.0;
         currentAudio.preservesPitch = true;
-        currentAudio.playbackRate = ttsGender === 'female' ? 1.35 : 1.28;
+        if (ttsGender === 'male') {
+          currentAudio.preservesPitch = false;
+          currentAudio.playbackRate = 0.85;
+        } else {
+          currentAudio.preservesPitch = true;
+          currentAudio.playbackRate = 1.32;
+        }
         currentAudio.onended = () => {
           if (sessionId !== ttsSessionId) return;
           ttsQueue.shift();
