@@ -238,9 +238,9 @@
         <span>📱 PMP Repair Phone</span>
         <span class="header-badge">AI Online</span>
       </div>
-      <div style="display:flex; gap:6px; align-items:center;">
+      <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
         <button id="ttsToggleBtn" class="btn-clear" onclick="toggleTTS()" title="បើក/បិទសំឡេង AI">🔊 សំឡេង៖ បើក</button>
-        <button id="ttsGenderBtn" class="btn-clear" onclick="toggleTTSGender()" title="ចុចដើម្បីប្តូរ Auto / ប្រុស / ស្រី">🤖 Auto</button>
+        <button id="ttsGenderBtn" class="btn-clear" onclick="toggleTTSGender()" title="ចុចដើម្បីប្តូរ Auto / ប្រុស / ស្រី">🤖 Auto (👩)</button>
         <button class="btn-clear" onclick="clearChat()">សម្អាតសារ</button>
       </div>
     </div>
@@ -338,7 +338,7 @@
       document.getElementById('langBtn').textContent = voiceLang === 'km-KH' ? '🌐 ខ្មែរ' : '🌐 EN';
     }
     let recognition = null;
-    let isRecording = false;
+    var isRecording = false;
     let silenceTimer = null;
     let countdownInterval = null;
     let finalTranscript = '';
@@ -435,10 +435,13 @@
       recognition.start();
     }
   
-    // === TTS & Voice Controls (Clean, Zero Syntax Errors) ===
-    let ttsEnabled = true;
-    let ttsGender = 'female';      // active voice: 'female' or 'male'
-    let genderMode = 'auto';       // 'auto' | 'male' | 'female'
+    var ttsEnabled = true;
+    var ttsGender = 'female';
+    var genderMode = 'auto';
+    var currentAudio = new Audio();
+    currentAudio.preload = 'auto';
+    var ttsQueue = [];
+    var ttsSessionId = 0;
 
     function updateGenderBtnUI() {
       const btn = document.getElementById('ttsGenderBtn');
@@ -450,6 +453,13 @@
       } else {
         btn.textContent = '👩 ស្រី (Lock)';
       }
+    }
+
+    function toggleTTS() {
+      ttsEnabled = !ttsEnabled;
+      const btn = document.getElementById('ttsToggleBtn');
+      if (btn) btn.textContent = ttsEnabled ? '🔊 សំឡេង៖ បើក' : '🔇 សំឡេង៖ បិទ';
+      if (!ttsEnabled) stopSpeaking();
     }
 
     function toggleTTSGender() {
@@ -465,7 +475,16 @@
       updateGenderBtnUI();
     }
 
-    
+    function autoDetectAndFlipGender(userText) {
+      if (genderMode !== 'auto' || !userText) return;
+      const t = String(userText).toLowerCase();
+      if (/(ចាស|ចា៎|ចា|នាងខ្ញុំ|ខ្ញុំស្រី|\bma'am\b|\bmiss\b|\bwoman\b|\bgirl\b)/i.test(t)) {
+        ttsGender = 'male';
+      } else if (/(បាទ|បាត|ខ្ញុំប្រុស|បងប្រុស|\bsir\b|\bman\b|\bboy\b)/i.test(t)) {
+        ttsGender = 'female';
+      }
+      updateGenderBtnUI();
+    }
 
     function stopSpeaking() {
       ttsSessionId++;
@@ -479,18 +498,6 @@
       if (window.speechSynthesis) {
         try { window.speechSynthesis.cancel(); } catch (e) {}
       }
-    }
-
-    function autoDetectAndFlipGender(userText) {
-      if (!userText) return;
-      const t = String(userText).toLowerCase();
-      if (/(ចាស|ចា៎|ចា|នាងខ្ញុំ|ខ្ញុំស្រី|\bma'am\b|\bmiss\b|\bwoman\b|\bgirl\b)/i.test(t)) {
-        ttsGender = 'male';
-      } else if (/(បាទ|បាត|ខ្ញុំប្រុស|បងប្រុស|\bsir\b|\bman\b|\bboy\b)/i.test(t)) {
-        ttsGender = 'female';
-      }
-      const btn = document.getElementById('ttsGenderBtn');
-      if (btn) btn.textContent = ttsGender === 'female' ? '👩 ស្រី' : '👨 ប្រុស';
     }
 
     function splitTextIntoChunks(text, maxLen) {
@@ -525,12 +532,15 @@
       if (isKhmer) {
         currentAudio.src = '/api/tts?lang=km&gender=' + ttsGender + '&text=' + encodeURIComponent(chunk);
         currentAudio.volume = 1.0;
-        currentAudio.preservesPitch = true;
         if (ttsGender === 'male') {
           currentAudio.preservesPitch = false;
+          currentAudio.mozPreservesPitch = false;
+          currentAudio.webkitPreservesPitch = false;
           currentAudio.playbackRate = 0.85;
         } else {
           currentAudio.preservesPitch = true;
+          currentAudio.mozPreservesPitch = true;
+          currentAudio.webkitPreservesPitch = true;
           currentAudio.playbackRate = 1.32;
         }
         currentAudio.onended = () => {
@@ -558,8 +568,8 @@
           : voices.find(v => /daniel|alex|david|mark|male|fred/i.test(v.name));
         if (selectedVoice) utter.voice = selectedVoice;
         utter.volume = 1.0;
-        utter.pitch = ttsGender === 'female' ? 1.08 : 0.88;
-        utter.rate = ttsGender === 'female' ? 1.25 : 1.20;
+        utter.pitch = ttsGender === 'female' ? 1.08 : 0.86;
+        utter.rate = ttsGender === 'female' ? 1.25 : 1.18;
         utter.onend = () => {
           if (sessionId !== ttsSessionId) return;
           ttsQueue.shift();
@@ -583,7 +593,7 @@
           .replace(/https?:\/\/\S+/g, '')
           .replace(/[*_#~`>\-•]+/g, ' ')
           .replace(/[()\[\]{}]/g, ', ')
-          .replace(/[��🗺️📞💬🚚📱💰🙏✨😊⏳✅❌⚪⚠️🎤⏹🌐👩👨🔊🔇]/g, '')
+          .replace(/[📍🗺️📞💬🚚📱💰🙏✨😊⏳✅❌⚪⚠️🎤⏹🌐👩👨🔊🔇��]/g, '')
           .replace(/\n+/g, '. ')
           .replace(/\s{2,}/g, ' ')
           .trim();
@@ -600,11 +610,10 @@
       } catch (e) {}
     }, { once: true });
 
-    // Universal Voice Input (MediaRecorder + /api/stt) - Reset-safe & Timeout-safe
-    let mediaRecorder = null;
-    let audioChunks = [];
-    isRecording = false;
-    let recordingStream = null;
+    var mediaRecorder = null;
+    var audioChunks = [];
+    var isRecording = false;
+    var recordingStream = null;
 
     function releaseMic() {
       isRecording = false;
@@ -623,7 +632,6 @@
       }
     }
 
-    // Release microphone cleanly if user refreshes or leaves the page
     window.addEventListener('beforeunload', releaseMic);
     window.addEventListener('pagehide', releaseMic);
 
@@ -632,7 +640,6 @@
       const voiceBtn = document.getElementById('voiceBtn') || document.querySelector('button[onclick*="toggleVoice"]');
       const inputEl = document.getElementById('msgInput') || document.querySelector('input[type="text"], textarea');
 
-      // STOP recording
       if (isRecording && mediaRecorder && mediaRecorder.state !== 'inactive') {
         isRecording = false;
         if (voiceBtn) voiceBtn.textContent = '⏳...';
@@ -646,10 +653,7 @@
         return;
       }
 
-      // Safety reset if stuck in bad state
-      if (isRecording || recordingStream) {
-        releaseMic();
-      }
+      if (isRecording || recordingStream) releaseMic();
 
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         alert('Browser របស់អ្នកមិនគាំទ្រការថតសំឡេងទេ សូមបើកលើ Safari ឬ Chrome ។');
@@ -742,7 +746,6 @@
               inputEl.dispatchEvent(new Event('input', { bubbles: true }));
               inputEl.dispatchEvent(new Event('change', { bubbles: true }));
 
-              // Auto-send immediately
               const sendBtn = document.getElementById('sendBtn')
                 || document.querySelector('button[type="submit"], button.btn-send, button[onclick*="send"]');
               if (sendBtn) {
@@ -769,7 +772,6 @@
         alert('សូមចុច Allow Microphone ដើម្បីនិយាយជាមួយ AI ។');
       }
     };
-  
 
   </script>
 </body>
