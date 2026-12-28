@@ -238,7 +238,11 @@
         <span>📱 PMP Repair Phone</span>
         <span class="header-badge">AI Online</span>
       </div>
-      <button class="btn-clear" onclick="clearChat()">សម្អាតសារ</button>
+      <div style="display:flex; gap:6px; align-items:center;">
+        <button id="ttsToggleBtn" class="btn-clear" onclick="toggleTTS()" title="បើក/បិទសំឡេង AI">🔊 សំឡេង៖ បើក</button>
+        <button id="ttsGenderBtn" class="btn-clear" onclick="toggleTTSGender()" title="ប្តូរសំឡេងប្រុស/ស្រី">👩 ស្រី</button>
+        <button class="btn-clear" onclick="clearChat()">សម្អាតសារ</button>
+      </div>
     </div>
 
     <div id="aiStatusBar" class="ai-status-panel">
@@ -314,6 +318,7 @@
           const sec = data.responseTimeSec || ((Date.now() - startedAt) / 1000).toFixed(2);
           setStatusPanel('✅ Reply Success', sec + 's', 'success');
           appendMsg('bot', data.reply);
+          speakText(data.reply);
         } else {
           setStatusPanel('❌ Reply Failed', '', 'error');
           appendMsg('bot', data.error || 'Error');
@@ -330,6 +335,81 @@
       voiceLang = voiceLang === 'km-KH' ? 'en-US' : 'km-KH';
       document.getElementById('langBtn').textContent = voiceLang === 'km-KH' ? '🌐 ខ្មែរ' : '🌐 EN';
     }
+    
+    // -----------------------------------------
+    // AI Voice Reply (TTS - Male/Female & Safari support)
+    // -----------------------------------------
+    let ttsEnabled = true;
+    let ttsGender = 'female'; // 'female' (for male user) or 'male' (for female user)
+
+    function toggleTTS() {
+      ttsEnabled = !ttsEnabled;
+      const btn = document.getElementById('ttsToggleBtn');
+      if (btn) btn.textContent = ttsEnabled ? '🔊 សំឡេង៖ បើក' : '🔇 សំឡេង៖ បិទ';
+      if (!ttsEnabled && window.speechSynthesis) {
+        window.speechSynthesis.cancel();
+      }
+    }
+
+    function toggleTTSGender() {
+      ttsGender = ttsGender === 'female' ? 'male' : 'female';
+      const btn = document.getElementById('ttsGenderBtn');
+      if (btn) btn.textContent = ttsGender === 'female' ? '�� ស្រី' : '👨 ប្រុស';
+    }
+
+    function speakText(text) {
+      if (!ttsEnabled || !('speechSynthesis' in window)) return;
+      try {
+        window.speechSynthesis.cancel();
+        // Clean markdown symbols and URLs so AI speaks naturally
+        const cleanText = String(text || '')
+          .replace(/https?:\/\/\S+/g, '')
+          .replace(/[*_#~`>]/g, '')
+          .replace(/[📍🗺️📞��🚚📱💰🙏✨😊⏳✅❌⚪⚠️🎤⏹🌐]/g, '')
+          .trim();
+        if (!cleanText) return;
+
+        const utter = new SpeechSynthesisUtterance(cleanText);
+        const isKhmer = /[\u1780-\u17FF]/.test(cleanText);
+        utter.lang = isKhmer ? 'km-KH' : 'en-US';
+
+        const voices = window.speechSynthesis.getVoices();
+        let selectedVoice = null;
+
+        if (isKhmer) {
+          selectedVoice = voices.find(v => v.lang.toLowerCase().includes('km'));
+        } else {
+          const enVoices = voices.filter(v => v.lang.toLowerCase().startsWith('en'));
+          if (ttsGender === 'female') {
+            selectedVoice = enVoices.find(v => /samantha|victoria|karen|zira|female|aria/i.test(v.name));
+          } else {
+            selectedVoice = enVoices.find(v => /daniel|alex|david|mark|male|fred/i.test(v.name));
+          }
+          if (!selectedVoice) selectedVoice = enVoices[0];
+        }
+
+        if (selectedVoice) utter.voice = selectedVoice;
+
+        // Soft, comforting tone settings
+        if (ttsGender === 'female') {
+          utter.pitch = 1.15; // សំឡេងស្រទន់ ផ្អែមល្ហែម (ស្រី)
+          utter.rate = 0.92;  // និយាយយឺតល្មម ស្រួលស្តាប់
+        } else {
+          utter.pitch = 0.85; // សំឡេងទាប កក់ក្តៅ លួងលោម (ប្រុស)
+          utter.rate = 0.90;
+        }
+
+        window.speechSynthesis.speak(utter);
+      } catch (e) {
+        console.warn('TTS Error:', e);
+      }
+    }
+
+    // Unlock audio on Safari after first click
+    document.addEventListener('click', () => {
+      if ('speechSynthesis' in window) window.speechSynthesis.getVoices();
+    }, { once: true });
+
     let recognition = null;
     let isRecording = false;
     let silenceTimer = null;
