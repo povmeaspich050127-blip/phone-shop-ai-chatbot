@@ -486,10 +486,13 @@
         scheduleAutoSend();
       };
 
-      recognition.onerror = (e) => {
-        if (e.error !== 'no-speech') {
-          clearVoiceTimers();
-          setStatusPanel('❌ Error មីក្រូហ្វូន៖ ' + e.error, '', 'error');
+      recognition.onerror = (event) => {
+        if (event.error === 'service-not-allowed') {
+          alert('សូមបើក "Enable Dictation" ក្នុង Settings > General > Keyboard លើ iPhone របស់អ្នក ហើយប្រើ Safari ឬ Chrome ដើម្បីនិយាយ។');
+        } else if (event.error === 'not-allowed') {
+          alert('សូមចុច Allow Microphone នៅលើ Browser របស់អ្នកជាមុនសិន។');
+        } else {
+          console.warn('Speech error:', event.error);
         }
       };
 
