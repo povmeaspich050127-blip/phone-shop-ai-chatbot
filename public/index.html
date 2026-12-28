@@ -357,20 +357,20 @@
       if (btn) btn.textContent = ttsGender === 'female' ? '�� ស្រី' : '👨 ប្រុស';
     }
 
-    let currentAudio = null;
+    let currentAudio = new Audio();
+    currentAudio.preload = 'auto';
     let ttsQueue = [];
     let ttsSessionId = 0;
 
     function stopSpeaking() {
       ttsSessionId++;
       ttsQueue = [];
-      if (currentAudio) {
-        try {
-          currentAudio.pause();
-          currentAudio.currentTime = 0;
-        } catch (e) {}
-        currentAudio = null;
-      }
+      try {
+        currentAudio.pause();
+        currentAudio.currentTime = 0;
+        currentAudio.onended = null;
+        currentAudio.onerror = null;
+      } catch (e) {}
       if (window.speechSynthesis) {
         try { window.speechSynthesis.cancel(); } catch (e) {}
       }
@@ -379,18 +379,18 @@
     function autoDetectAndFlipGender(userText) {
       if (!userText) return;
       const t = String(userText).toLowerCase();
-      const femaleUser = /(ចាស|ចា៎|ចា|នាងខ្ញុំ|ខ្ញុំស្រី|ma'am|miss|woman|girl)/i.test(t);
-      const maleUser = /(បាទ|បាត|ខ្ញុំប្រុស|បងប្រុស|sir|man|boy)/i.test(t);
+      const femaleUser = /(ចាស|ចា៎|ចា|នាងខ្ញុំ|ខ្ញុំស្រី|\bma'am\b|\bmiss\b|\bwoman\b|\bgirl\b)/i.test(t);
+      const maleUser = /(បាទ|បាត|ខ្ញុំប្រុស|បងប្រុស|\bsir\b|\bman\b|\bboy\b)/i.test(t);
       if (femaleUser) {
-        ttsGender = 'male'; // User female -> AI male
+        ttsGender = 'male';
       } else if (maleUser) {
-        ttsGender = 'female'; // User male -> AI female
+        ttsGender = 'female';
       }
       const btn = document.getElementById('ttsGenderBtn');
       if (btn) btn.textContent = ttsGender === 'female' ? '👩 ស្រី' : '👨 ប្រុស';
     }
 
-    function splitTextIntoChunks(text, maxLen = 175) {
+    function splitTextIntoChunks(text, maxLen = 160) {
       const parts = text.split(/(?<=[។!?,.\n])\s*/);
       const chunks = [];
       let current = '';
@@ -415,23 +415,32 @@
       return chunks;
     }
 
-    function playNextChunk(sessionId, isKhmer) {
+    function playNextChunk(sessionId, isKhmer, retryCount = 0) {
       if (!ttsEnabled || sessionId !== ttsSessionId || ttsQueue.length === 0) return;
-      const chunk = ttsQueue.shift();
+      const chunk = ttsQueue[0];
 
       if (isKhmer) {
-        const audio = new Audio('/api/tts?lang=km&text=' + encodeURIComponent(chunk));
-        audio.volume = 1.0;
-        audio.preservesPitch = true;
-        audio.playbackRate = ttsGender === 'female' ? 1.35 : 1.28;
-        currentAudio = audio;
-        audio.onended = () => {
-          if (sessionId === ttsSessionId) playNextChunk(sessionId, true);
+        const src = '/api/tts?lang=km&text=' + encodeURIComponent(chunk);
+        currentAudio.src = src;
+        currentAudio.volume = 1.0;
+        currentAudio.preservesPitch = true;
+        currentAudio.playbackRate = ttsGender === 'female' ? 1.35 : 1.28;
+
+        currentAudio.onended = () => {
+          if (sessionId !== ttsSessionId) return;
+          ttsQueue.shift();
+          playNextChunk(sessionId, true, 0);
         };
-        audio.onerror = () => {
-          if (sessionId === ttsSessionId) playNextChunk(sessionId, true);
+        currentAudio.onerror = () => {
+          if (sessionId !== ttsSessionId) return;
+          if (retryCount < 1) {
+            setTimeout(() => playNextChunk(sessionId, true, retryCount + 1), 300);
+          } else {
+            ttsQueue.shift();
+            playNextChunk(sessionId, true, 0);
+          }
         };
-        audio.play().catch(e => {
+        currentAudio.play().catch(e => {
           console.warn('Audio play blocked:', e);
         });
       } else {
@@ -447,7 +456,14 @@
         utter.pitch = ttsGender === 'female' ? 1.08 : 0.88;
         utter.rate = ttsGender === 'female' ? 1.25 : 1.20;
         utter.onend = () => {
-          if (sessionId === ttsSessionId) playNextChunk(sessionId, false);
+          if (sessionId !== ttsSessionId) return;
+          ttsQueue.shift();
+          playNextChunk(sessionId, false, 0);
+        };
+        utter.onerror = () => {
+          if (sessionId !== ttsSessionId) return;
+          ttsQueue.shift();
+          playNextChunk(sessionId, false, 0);
         };
         window.speechSynthesis.speak(utter);
       }
@@ -470,8 +486,8 @@
         if (!cleanText) return;
 
         const isKhmer = /[\u1780-\u17FF]/.test(cleanText);
-        ttsQueue = splitTextIntoChunks(cleanText, isKhmer ? 175 : 220);
-        playNextChunk(sessionId, isKhmer);
+        ttsQueue = splitTextIntoChunks(cleanText, isKhmer ? 160 : 220);
+        playNextChunk(sessionId, isKhmer, 0);
       } catch (e) {
         console.warn('TTS Error:', e);
       }
