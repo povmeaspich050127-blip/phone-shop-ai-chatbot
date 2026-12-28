@@ -222,7 +222,7 @@ app.post('/api/stt', async (req, res) => {
       contents: [{
         parts: [
           {
-            text: 'Transcribe the spoken audio accurately. If spoken in Khmer, output ONLY the exact Khmer text. If spoken in English, output ONLY the exact English text. Do NOT add quotes, explanations, or extra text.'
+            text: 'Transcribe the ENTIRE spoken audio from start to finish accurately in Khmer (or English if spoken in English). Do NOT stop early or omit the end of the sentence. Output ONLY the exact transcribed text.'
           },
           {
             inline_data: {

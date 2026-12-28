@@ -595,7 +595,11 @@
       const inputEl = document.getElementById('msgInput') || document.querySelector('input[type="text"], textarea');
 
       if (isRecording && mediaRecorder) {
-        try { mediaRecorder.stop(); } catch (e) {}
+        isRecording = false;
+        if (voiceBtn) voiceBtn.textContent = '⏳...';
+        setTimeout(() => {
+          try { if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop(); } catch (e) {}
+        }, 450);
         return;
       }
 
@@ -605,7 +609,15 @@
       }
 
       try {
-        recordingStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        recordingStream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            channelCount: 1,
+            sampleRate: 16000,
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true
+          }
+        });
         audioChunks = [];
         let mimeType = '';
         if (window.MediaRecorder && MediaRecorder.isTypeSupported) {
@@ -613,7 +625,9 @@
           else if (MediaRecorder.isTypeSupported('audio/webm')) mimeType = 'audio/webm';
           else if (MediaRecorder.isTypeSupported('audio/mp4')) mimeType = 'audio/mp4';
         }
-        mediaRecorder = mimeType ? new MediaRecorder(recordingStream, { mimeType }) : new MediaRecorder(recordingStream);
+        const recOptions = { audioBitsPerSecond: 32000 };
+        if (mimeType) recOptions.mimeType = mimeType;
+        mediaRecorder = new MediaRecorder(recordingStream, recOptions);
 
         mediaRecorder.ondataavailable = (e) => {
           if (e.data && e.data.size > 0) audioChunks.push(e.data);
@@ -660,7 +674,7 @@
           }
         };
 
-        mediaRecorder.start();
+        mediaRecorder.start(250);
         isRecording = true;
         if (voiceBtn) voiceBtn.textContent = '🔴 ឈប់';
       } catch (err) {
