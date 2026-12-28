@@ -183,6 +183,29 @@ app.get('/health', (req, res) => {
   res.json({ status: 'ok', ai_enabled: getSettings().ai_enabled });
 });
 
+
+// Khmer & English TTS proxy endpoint (works smoothly on iPhone Safari & Chrome)
+app.get('/api/tts', async (req, res) => {
+  try {
+    const text = String(req.query.text || '').trim().slice(0, 200);
+    const lang = req.query.lang === 'en' ? 'en' : 'km';
+    if (!text) return res.status(400).send('Missing text');
+
+    const url = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(text)}&tl=${lang}&client=tw-ob`;
+    const response = await fetch(url, {
+      headers: { 'User-Agent': 'Mozilla/5.0' }
+    });
+    if (!response.ok) return res.status(502).send('TTS fetch failed');
+
+    res.setHeader('Content-Type', 'audio/mpeg');
+    const arrayBuffer = await response.arrayBuffer();
+    res.send(Buffer.from(arrayBuffer));
+  } catch (err) {
+    console.error('TTS error:', err);
+    res.status(500).send('TTS error');
+  }
+});
+
 app.listen(PORT, () => {
   console.log(`🚀 Phone Shop AI Chatbot running on http://localhost:${PORT}`);
 });
