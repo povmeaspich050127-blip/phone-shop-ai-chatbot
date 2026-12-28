@@ -382,7 +382,7 @@
           // Use server /api/tts for real, smooth Khmer voice on iPhone Safari & Chrome
           const snippet = cleanText.slice(0, 190);
           const audio = new Audio('/api/tts?lang=km&text=' + encodeURIComponent(snippet));
-          audio.playbackRate = ttsGender === 'female' ? 1.0 : 0.92;
+          audio.playbackRate = ttsGender === 'female' ? 1.25 : 1.18;
           currentAudio = audio;
           audio.play().catch(e => console.warn('Audio play blocked:', e));
           return;
@@ -398,7 +398,7 @@
           : voices.find(v => /daniel|alex|david|mark|male|fred/i.test(v.name));
         if (selectedVoice) utter.voice = selectedVoice;
         utter.pitch = ttsGender === 'female' ? 1.08 : 0.88;
-        utter.rate = ttsGender === 'female' ? 0.95 : 0.92;
+        utter.rate = ttsGender === 'female' ? 1.15 : 1.10;
         window.speechSynthesis.speak(utter);
       } catch (e) {
         console.warn('TTS Error:', e);
