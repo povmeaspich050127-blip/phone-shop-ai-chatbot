@@ -296,6 +296,8 @@
       const text = input.value.trim();
       if (!text) return;
       input.value = '';
+      autoDetectAndFlipGender(text);
+      stopSpeaking();
       appendMsg('user', text);
 
       const startedAt = Date.now();
@@ -335,169 +337,6 @@
       voiceLang = voiceLang === 'km-KH' ? 'en-US' : 'km-KH';
       document.getElementById('langBtn').textContent = voiceLang === 'km-KH' ? '🌐 ខ្មែរ' : '🌐 EN';
     }
-    
-    // -----------------------------------------
-    // AI Voice Reply (TTS - Male/Female & Safari support)
-    // -----------------------------------------
-    let ttsEnabled = true;
-    let ttsGender = 'female'; // 'female' (for male user) or 'male' (for female user)
-
-    function toggleTTS() {
-      ttsEnabled = !ttsEnabled;
-      const btn = document.getElementById('ttsToggleBtn');
-      if (btn) btn.textContent = ttsEnabled ? '🔊 សំឡេង៖ បើក' : '🔇 សំឡេង៖ បិទ';
-      if (!ttsEnabled && window.speechSynthesis) {
-        window.speechSynthesis.cancel();
-      }
-    }
-
-    function toggleTTSGender() {
-      ttsGender = ttsGender === 'female' ? 'male' : 'female';
-      const btn = document.getElementById('ttsGenderBtn');
-      if (btn) btn.textContent = ttsGender === 'female' ? '�� ស្រី' : '👨 ប្រុស';
-    }
-
-    let currentAudio = new Audio();
-    currentAudio.preload = 'auto';
-    let ttsQueue = [];
-    let ttsSessionId = 0;
-
-    function stopSpeaking() {
-      ttsSessionId++;
-      ttsQueue = [];
-      try {
-        currentAudio.pause();
-        currentAudio.currentTime = 0;
-        currentAudio.onended = null;
-        currentAudio.onerror = null;
-      } catch (e) {}
-      if (window.speechSynthesis) {
-        try { window.speechSynthesis.cancel(); } catch (e) {}
-      }
-    }
-
-    function autoDetectAndFlipGender(userText) {
-      if (!userText) return;
-      const t = String(userText).toLowerCase();
-      const femaleUser = /(ចាស|ចា៎|ចា|នាងខ្ញុំ|ខ្ញុំស្រី|\bma'am\b|\bmiss\b|\bwoman\b|\bgirl\b)/i.test(t);
-      const maleUser = /(បាទ|បាត|ខ្ញុំប្រុស|បងប្រុស|\bsir\b|\bman\b|\bboy\b)/i.test(t);
-      if (femaleUser) {
-        ttsGender = 'male';
-      } else if (maleUser) {
-        ttsGender = 'female';
-      }
-      const btn = document.getElementById('ttsGenderBtn');
-      if (btn) btn.textContent = ttsGender === 'female' ? '👩 ស្រី' : '👨 ប្រុស';
-    }
-
-    function splitTextIntoChunks(text, maxLen = 160) {
-      const parts = text.split(/(?<=[។!?,.\n])\s*/);
-      const chunks = [];
-      let current = '';
-      for (const p of parts) {
-        const piece = p.trim();
-        if (!piece) continue;
-        if ((current + ' ' + piece).trim().length <= maxLen) {
-          current = (current + ' ' + piece).trim();
-        } else {
-          if (current) chunks.push(current);
-          if (piece.length <= maxLen) {
-            current = piece;
-          } else {
-            for (let i = 0; i < piece.length; i += maxLen) {
-              chunks.push(piece.slice(i, i + maxLen));
-            }
-            current = '';
-          }
-        }
-      }
-      if (current) chunks.push(current);
-      return chunks;
-    }
-
-    function playNextChunk(sessionId, isKhmer, retryCount = 0) {
-      if (!ttsEnabled || sessionId !== ttsSessionId || ttsQueue.length === 0) return;
-      const chunk = ttsQueue[0];
-
-      if (isKhmer) {
-        const src = '/api/tts?lang=km&text=' + encodeURIComponent(chunk);
-        currentAudio.src = src;
-        currentAudio.volume = 1.0;
-        currentAudio.preservesPitch = true;
-        currentAudio.playbackRate = ttsGender === 'female' ? 1.35 : 1.28;
-
-        currentAudio.onended = () => {
-          if (sessionId !== ttsSessionId) return;
-          ttsQueue.shift();
-          playNextChunk(sessionId, true, 0);
-        };
-        currentAudio.onerror = () => {
-          if (sessionId !== ttsSessionId) return;
-          if (retryCount < 1) {
-            setTimeout(() => playNextChunk(sessionId, true, retryCount + 1), 300);
-          } else {
-            ttsQueue.shift();
-            playNextChunk(sessionId, true, 0);
-          }
-        };
-        currentAudio.play().catch(e => {
-          console.warn('Audio play blocked:', e);
-        });
-      } else {
-        if (!('speechSynthesis' in window)) return;
-        const utter = new SpeechSynthesisUtterance(chunk);
-        utter.lang = 'en-US';
-        const voices = window.speechSynthesis.getVoices().filter(v => v.lang.toLowerCase().startsWith('en'));
-        let selectedVoice = ttsGender === 'female'
-          ? voices.find(v => /samantha|victoria|karen|zira|female|aria/i.test(v.name))
-          : voices.find(v => /daniel|alex|david|mark|male|fred/i.test(v.name));
-        if (selectedVoice) utter.voice = selectedVoice;
-        utter.volume = 1.0;
-        utter.pitch = ttsGender === 'female' ? 1.08 : 0.88;
-        utter.rate = ttsGender === 'female' ? 1.25 : 1.20;
-        utter.onend = () => {
-          if (sessionId !== ttsSessionId) return;
-          ttsQueue.shift();
-          playNextChunk(sessionId, false, 0);
-        };
-        utter.onerror = () => {
-          if (sessionId !== ttsSessionId) return;
-          ttsQueue.shift();
-          playNextChunk(sessionId, false, 0);
-        };
-        window.speechSynthesis.speak(utter);
-      }
-    }
-
-    function speakText(text) {
-      if (!ttsEnabled) return;
-      try {
-        stopSpeaking();
-        const sessionId = ttsSessionId;
-
-        const cleanText = String(text || '')
-          .replace(/https?:\/\/\S+/g, '')
-          .replace(/[*_#~`>\-•]+/g, ' ')
-          .replace(/[()\[\]{}]/g, ', ')
-          .replace(/[📍🗺️📞💬🚚📱💰🙏✨😊⏳✅❌⚪⚠️🎤⏹🌐👩👨🔊🔇]/g, '')
-          .replace(/\n+/g, '. ')
-          .replace(/\s{2,}/g, ' ')
-          .trim();
-        if (!cleanText) return;
-
-        const isKhmer = /[\u1780-\u17FF]/.test(cleanText);
-        ttsQueue = splitTextIntoChunks(cleanText, isKhmer ? 160 : 220);
-        playNextChunk(sessionId, isKhmer, 0);
-      } catch (e) {
-        console.warn('TTS Error:', e);
-      }
-    }
-
-    // Unlock audio on Safari after first click
-    document.addEventListener('click', () => {
-      if ('speechSynthesis' in window) window.speechSynthesis.getVoices();
-    }, { once: true });
-
     let recognition = null;
     let isRecording = false;
     let silenceTimer = null;
@@ -529,104 +368,15 @@
       }, 10000);
     }
 
-    
-    // -----------------------------------------
-    // Universal Voice Input (MediaRecorder + /api/stt)
-    // Works on iPhone Safari, Android & Desktop
-    // -----------------------------------------
-    let mediaRecorder = null;
-    let audioChunks = [];
-    let isRecording = false;
-    let recordingStream = null;
+    function toggleVoice() {
+      const btn = document.getElementById('voiceBtn');
+      const input = document.getElementById('testInput');
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
-    async function toggleVoice() {
-      stopSpeaking();
-      const voiceBtn = document.getElementById('voiceBtn') || document.querySelector('button[onclick*="toggleVoice"]');
-      const inputEl = document.getElementById('msgInput') || document.querySelector('input[type="text"], textarea');
-
-      if (isRecording && mediaRecorder) {
-        try { mediaRecorder.stop(); } catch (e) {}
+      if (!SpeechRecognition) {
+        setStatusPanel('⚠️ Browser មិនគាំទ្រ Voice ទេ (សូមប្រើ Chrome)', '', 'error');
         return;
       }
-
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        alert('Browser របស់អ្នកមិនគាំទ្រការថតសំឡេងទេ សូមបើកលើ Safari ឬ Chrome ។');
-        return;
-      }
-
-      try {
-        recordingStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        audioChunks = [];
-
-        // Pick best supported mimeType (iOS Safari prefers audio/mp4, Chrome prefers audio/webm)
-        let mimeType = '';
-        if (window.MediaRecorder && MediaRecorder.isTypeSupported) {
-          if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) mimeType = 'audio/webm;codecs=opus';
-          else if (MediaRecorder.isTypeSupported('audio/webm')) mimeType = 'audio/webm';
-          else if (MediaRecorder.isTypeSupported('audio/mp4')) mimeType = 'audio/mp4';
-        }
-
-        mediaRecorder = mimeType
-          ? new MediaRecorder(recordingStream, { mimeType })
-          : new MediaRecorder(recordingStream);
-
-        mediaRecorder.ondataavailable = (e) => {
-          if (e.data && e.data.size > 0) audioChunks.push(e.data);
-        };
-
-        mediaRecorder.onstop = async () => {
-          isRecording = false;
-          if (voiceBtn) voiceBtn.textContent = '⏳...';
-          if (recordingStream) {
-            recordingStream.getTracks().forEach(t => t.stop());
-            recordingStream = null;
-          }
-
-          try {
-            const actualMime = mediaRecorder.mimeType || mimeType || 'audio/webm';
-            const blob = new Blob(audioChunks, { type: actualMime });
-            if (blob.size < 200) {
-              if (voiceBtn) voiceBtn.textContent = '🎤 Voice';
-              return;
-            }
-
-            const reader = new FileReader();
-            reader.onloadend = async () => {
-              const base64Data = String(reader.result || '').split(',')[1];
-              try {
-                const res = await fetch('/api/stt', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ audioBase64: base64Data, mimeType: actualMime })
-                });
-                const data = await res.json();
-                if (data && data.text && inputEl) {
-                  inputEl.value = data.text;
-                  // Auto-send immediately after transcribing!
-                  if (typeof sendMsg === 'function') sendMsg();
-                  else if (typeof sendMessage === 'function') sendMessage();
-                }
-              } catch (err) {
-                console.error('STT upload error:', err);
-              } finally {
-                if (voiceBtn) voiceBtn.textContent = '🎤 Voice';
-              }
-            };
-            reader.readAsDataURL(blob);
-          } catch (e) {
-            if (voiceBtn) voiceBtn.textContent = '🎤 Voice';
-          }
-        };
-
-        mediaRecorder.start();
-        isRecording = true;
-        if (voiceBtn) voiceBtn.textContent = '🔴 ឈប់';
-      } catch (err) {
-        console.warn('Microphone access denied or error:', err);
-        alert('សូមចុច Allow Microphone ដើម្បីនិយាយជាមួយ AI ។');
-      }
-    }
-
 
       if (isRecording && recognition) {
         clearVoiceTimers();
@@ -663,16 +413,10 @@
         scheduleAutoSend();
       };
 
-      recognition.onerror = (event) => {
-        if (event.error === 'service-not-allowed' || event.error === 'not-allowed') {
-          const inputEl = document.getElementById('msgInput') || document.querySelector('input[type="text"], textarea');
-          if (inputEl) {
-            inputEl.focus();
-            inputEl.placeholder = 'ចុចរូប 🎤 លើ Keyboard iPhone ដើម្បីនិយាយ...';
-          }
-          console.warn('iOS blocked Web SpeechRecognition:', event.error);
-        } else {
-          console.warn('Speech error:', event.error);
+      recognition.onerror = (e) => {
+        if (e.error !== 'no-speech') {
+          clearVoiceTimers();
+          setStatusPanel('❌ Error មីក្រូហ្វូន៖ ' + e.error, '', 'error');
         }
       };
 
@@ -690,6 +434,246 @@
 
       recognition.start();
     }
+  
+    // =========================================
+    // CLEAN TTS (100% Full Reading + Auto Gender)
+    // =========================================
+    let ttsEnabled = true;
+    let ttsGender = 'female';
+    let currentAudio = new Audio();
+    currentAudio.preload = 'auto';
+    let ttsQueue = [];
+    let ttsSessionId = 0;
+
+    function toggleTTS() {
+      ttsEnabled = !ttsEnabled;
+      const btn = document.getElementById('ttsToggleBtn');
+      if (btn) btn.textContent = ttsEnabled ? '�� សំឡេង៖ បើក' : '🔇 សំឡេង៖ បិទ';
+      if (!ttsEnabled) stopSpeaking();
+    }
+
+    function toggleTTSGender() {
+      ttsGender = ttsGender === 'female' ? 'male' : 'female';
+      const btn = document.getElementById('ttsGenderBtn');
+      if (btn) btn.textContent = ttsGender === 'female' ? '👩 ស្រី' : '👨 ប្រុស';
+    }
+
+    function stopSpeaking() {
+      ttsSessionId++;
+      ttsQueue = [];
+      try {
+        currentAudio.pause();
+        currentAudio.currentTime = 0;
+        currentAudio.onended = null;
+        currentAudio.onerror = null;
+      } catch (e) {}
+      if (window.speechSynthesis) {
+        try { window.speechSynthesis.cancel(); } catch (e) {}
+      }
+    }
+
+    function autoDetectAndFlipGender(userText) {
+      if (!userText) return;
+      const t = String(userText).toLowerCase();
+      if (/(ចាស|ចា៎|ចា|នាងខ្ញុំ|ខ្ញុំស្រី|\bma'am\b|\bmiss\b|\bwoman\b|\bgirl\b)/i.test(t)) {
+        ttsGender = 'male';
+      } else if (/(បាទ|បាត|ខ្ញុំប្រុស|បងប្រុស|\bsir\b|\bman\b|\bboy\b)/i.test(t)) {
+        ttsGender = 'female';
+      }
+      const btn = document.getElementById('ttsGenderBtn');
+      if (btn) btn.textContent = ttsGender === 'female' ? '👩 ស្រី' : '👨 ប្រុស';
+    }
+
+    function splitTextIntoChunks(text, maxLen = 160) {
+      const parts = text.split(/(?<=[។!?,.\n])\s*/);
+      const chunks = [];
+      let current = '';
+      for (const p of parts) {
+        const piece = p.trim();
+        if (!piece) continue;
+        if ((current + ' ' + piece).trim().length <= maxLen) {
+          current = (current + ' ' + piece).trim();
+        } else {
+          if (current) chunks.push(current);
+          if (piece.length <= maxLen) {
+            current = piece;
+          } else {
+            for (let i = 0; i < piece.length; i += maxLen) {
+              chunks.push(piece.slice(i, i + maxLen));
+            }
+            current = '';
+          }
+        }
+      }
+      if (current) chunks.push(current);
+      return chunks;
+    }
+
+    function playNextChunk(sessionId, isKhmer, retryCount = 0) {
+      if (!ttsEnabled || sessionId !== ttsSessionId || ttsQueue.length === 0) return;
+      const chunk = ttsQueue[0];
+
+      if (isKhmer) {
+        currentAudio.src = '/api/tts?lang=km&text=' + encodeURIComponent(chunk);
+        currentAudio.volume = 1.0;
+        currentAudio.preservesPitch = true;
+        currentAudio.playbackRate = ttsGender === 'female' ? 1.35 : 1.28;
+        currentAudio.onended = () => {
+          if (sessionId !== ttsSessionId) return;
+          ttsQueue.shift();
+          playNextChunk(sessionId, true, 0);
+        };
+        currentAudio.onerror = () => {
+          if (sessionId !== ttsSessionId) return;
+          if (retryCount < 1) {
+            setTimeout(() => playNextChunk(sessionId, true, retryCount + 1), 300);
+          } else {
+            ttsQueue.shift();
+            playNextChunk(sessionId, true, 0);
+          }
+        };
+        currentAudio.play().catch(() => {});
+      } else {
+        if (!('speechSynthesis' in window)) return;
+        const utter = new SpeechSynthesisUtterance(chunk);
+        utter.lang = 'en-US';
+        const voices = window.speechSynthesis.getVoices().filter(v => v.lang.toLowerCase().startsWith('en'));
+        let selectedVoice = ttsGender === 'female'
+          ? voices.find(v => /samantha|victoria|karen|zira|female|aria/i.test(v.name))
+          : voices.find(v => /daniel|alex|david|mark|male|fred/i.test(v.name));
+        if (selectedVoice) utter.voice = selectedVoice;
+        utter.volume = 1.0;
+        utter.pitch = ttsGender === 'female' ? 1.08 : 0.88;
+        utter.rate = ttsGender === 'female' ? 1.25 : 1.20;
+        utter.onend = () => {
+          if (sessionId !== ttsSessionId) return;
+          ttsQueue.shift();
+          playNextChunk(sessionId, false, 0);
+        };
+        utter.onerror = () => {
+          if (sessionId !== ttsSessionId) return;
+          ttsQueue.shift();
+          playNextChunk(sessionId, false, 0);
+        };
+        window.speechSynthesis.speak(utter);
+      }
+    }
+
+    function speakText(text) {
+      if (!ttsEnabled) return;
+      try {
+        stopSpeaking();
+        const sessionId = ttsSessionId;
+        const cleanText = String(text || '')
+          .replace(/https?:\/\/\S+/g, '')
+          .replace(/[*_#~`>\-•]+/g, ' ')
+          .replace(/[()\[\]{}]/g, ', ')
+          .replace(/[📍🗺️📞💬🚚📱💰🙏✨��⏳✅❌⚪⚠️🎤⏹🌐👩👨🔊🔇]/g, '')
+          .replace(/\n+/g, '. ')
+          .replace(/\s{2,}/g, ' ')
+          .trim();
+        if (!cleanText) return;
+        const isKhmer = /[\u1780-\u17FF]/.test(cleanText);
+        ttsQueue = splitTextIntoChunks(cleanText, isKhmer ? 160 : 220);
+        playNextChunk(sessionId, isKhmer, 0);
+      } catch (e) {}
+    }
+
+    // Unlock audio on Safari after first tap
+    document.addEventListener('click', () => {
+      try {
+        if ('speechSynthesis' in window) window.speechSynthesis.getVoices();
+      } catch (e) {}
+    }, { once: true });
+
+    // =========================================
+    // UNIVERSAL VOICE INPUT (MediaRecorder + /api/stt)
+    // Works identically on iPhone Safari, Android & Desktop
+    // =========================================
+    let mediaRecorder = null;
+    let audioChunks = [];
+    let isRecording = false;
+    let recordingStream = null;
+
+    window.toggleVoice = async function() {
+      stopSpeaking();
+      const voiceBtn = document.getElementById('voiceBtn') || document.querySelector('button[onclick*="toggleVoice"]');
+      const inputEl = document.getElementById('msgInput') || document.querySelector('input[type="text"], textarea');
+
+      if (isRecording && mediaRecorder) {
+        try { mediaRecorder.stop(); } catch (e) {}
+        return;
+      }
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        alert('Browser របស់អ្នកមិនគាំទ្រការថតសំឡេងទេ សូមបើកលើ Safari ឬ Chrome ។');
+        return;
+      }
+
+      try {
+        recordingStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        audioChunks = [];
+        let mimeType = '';
+        if (window.MediaRecorder && MediaRecorder.isTypeSupported) {
+          if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) mimeType = 'audio/webm;codecs=opus';
+          else if (MediaRecorder.isTypeSupported('audio/webm')) mimeType = 'audio/webm';
+          else if (MediaRecorder.isTypeSupported('audio/mp4')) mimeType = 'audio/mp4';
+        }
+        mediaRecorder = mimeType ? new MediaRecorder(recordingStream, { mimeType }) : new MediaRecorder(recordingStream);
+
+        mediaRecorder.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) audioChunks.push(e.data);
+        };
+
+        mediaRecorder.onstop = async () => {
+          isRecording = false;
+          if (voiceBtn) voiceBtn.textContent = '⏳...';
+          if (recordingStream) {
+            recordingStream.getTracks().forEach(t => t.stop());
+            recordingStream = null;
+          }
+          try {
+            const actualMime = mediaRecorder.mimeType || mimeType || 'audio/webm';
+            const blob = new Blob(audioChunks, { type: actualMime });
+            if (blob.size < 200) {
+              if (voiceBtn) voiceBtn.textContent = '🎤 Voice';
+              return;
+            }
+            const reader = new FileReader();
+            reader.onloadend = async () => {
+              const base64Data = String(reader.result || '').split(',')[1];
+              try {
+                const res = await fetch('/api/stt', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ audioBase64: base64Data, mimeType: actualMime })
+                });
+                const data = await res.json();
+                if (data && data.text && inputEl) {
+                  inputEl.value = data.text;
+                  if (typeof sendMsg === 'function') sendMsg();
+                  else if (typeof sendMessage === 'function') sendMessage();
+                }
+              } catch (err) {
+                console.error('STT error:', err);
+              } finally {
+                if (voiceBtn) voiceBtn.textContent = '🎤 Voice';
+              }
+            };
+            reader.readAsDataURL(blob);
+          } catch (e) {
+            if (voiceBtn) voiceBtn.textContent = '🎤 Voice';
+          }
+        };
+
+        mediaRecorder.start();
+        isRecording = true;
+        if (voiceBtn) voiceBtn.textContent = '🔴 ឈប់';
+      } catch (err) {
+        alert('សូមចុច Allow Microphone ដើម្បីនិយាយជាមួយ AI ។');
+      }
+    };
+
   </script>
 </body>
 </html>
