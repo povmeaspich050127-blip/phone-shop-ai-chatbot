@@ -358,14 +358,106 @@
     }
 
     let currentAudio = null;
+    let ttsQueue = [];
+    let ttsSessionId = 0;
+
+    function stopSpeaking() {
+      ttsSessionId++;
+      ttsQueue = [];
+      if (currentAudio) {
+        try {
+          currentAudio.pause();
+          currentAudio.currentTime = 0;
+        } catch (e) {}
+        currentAudio = null;
+      }
+      if (window.speechSynthesis) {
+        try { window.speechSynthesis.cancel(); } catch (e) {}
+      }
+    }
+
+    function autoDetectAndFlipGender(userText) {
+      if (!userText) return;
+      const t = String(userText).toLowerCase();
+      const femaleUser = /(ចាស|ចា៎|ចា|នាងខ្ញុំ|ខ្ញុំស្រី|ma'am|miss|woman|girl)/i.test(t);
+      const maleUser = /(បាទ|បាត|ខ្ញុំប្រុស|បងប្រុស|sir|man|boy)/i.test(t);
+      if (femaleUser) {
+        ttsGender = 'male'; // User female -> AI male
+      } else if (maleUser) {
+        ttsGender = 'female'; // User male -> AI female
+      }
+      const btn = document.getElementById('ttsGenderBtn');
+      if (btn) btn.textContent = ttsGender === 'female' ? '👩 ស្រី' : '👨 ប្រុស';
+    }
+
+    function splitTextIntoChunks(text, maxLen = 175) {
+      const parts = text.split(/(?<=[។!?,.\n])\s*/);
+      const chunks = [];
+      let current = '';
+      for (const p of parts) {
+        const piece = p.trim();
+        if (!piece) continue;
+        if ((current + ' ' + piece).trim().length <= maxLen) {
+          current = (current + ' ' + piece).trim();
+        } else {
+          if (current) chunks.push(current);
+          if (piece.length <= maxLen) {
+            current = piece;
+          } else {
+            for (let i = 0; i < piece.length; i += maxLen) {
+              chunks.push(piece.slice(i, i + maxLen));
+            }
+            current = '';
+          }
+        }
+      }
+      if (current) chunks.push(current);
+      return chunks;
+    }
+
+    function playNextChunk(sessionId, isKhmer) {
+      if (!ttsEnabled || sessionId !== ttsSessionId || ttsQueue.length === 0) return;
+      const chunk = ttsQueue.shift();
+
+      if (isKhmer) {
+        const audio = new Audio('/api/tts?lang=km&text=' + encodeURIComponent(chunk));
+        audio.volume = 1.0;
+        audio.preservesPitch = true;
+        audio.playbackRate = ttsGender === 'female' ? 1.35 : 1.28;
+        currentAudio = audio;
+        audio.onended = () => {
+          if (sessionId === ttsSessionId) playNextChunk(sessionId, true);
+        };
+        audio.onerror = () => {
+          if (sessionId === ttsSessionId) playNextChunk(sessionId, true);
+        };
+        audio.play().catch(e => {
+          console.warn('Audio play blocked:', e);
+        });
+      } else {
+        if (!('speechSynthesis' in window)) return;
+        const utter = new SpeechSynthesisUtterance(chunk);
+        utter.lang = 'en-US';
+        const voices = window.speechSynthesis.getVoices().filter(v => v.lang.toLowerCase().startsWith('en'));
+        let selectedVoice = ttsGender === 'female'
+          ? voices.find(v => /samantha|victoria|karen|zira|female|aria/i.test(v.name))
+          : voices.find(v => /daniel|alex|david|mark|male|fred/i.test(v.name));
+        if (selectedVoice) utter.voice = selectedVoice;
+        utter.volume = 1.0;
+        utter.pitch = ttsGender === 'female' ? 1.08 : 0.88;
+        utter.rate = ttsGender === 'female' ? 1.25 : 1.20;
+        utter.onend = () => {
+          if (sessionId === ttsSessionId) playNextChunk(sessionId, false);
+        };
+        window.speechSynthesis.speak(utter);
+      }
+    }
+
     function speakText(text) {
       if (!ttsEnabled) return;
       try {
-        if (currentAudio) {
-          currentAudio.pause();
-          currentAudio = null;
-        }
-        if (window.speechSynthesis) window.speechSynthesis.cancel();
+        stopSpeaking();
+        const sessionId = ttsSessionId;
 
         const cleanText = String(text || '')
           .replace(/https?:\/\/\S+/g, '')
@@ -378,31 +470,8 @@
         if (!cleanText) return;
 
         const isKhmer = /[\u1780-\u17FF]/.test(cleanText);
-        if (isKhmer) {
-          // Use server /api/tts for real, smooth Khmer voice on iPhone Safari & Chrome
-          const snippet = cleanText.slice(0, 190);
-          const audio = new Audio('/api/tts?lang=km&text=' + encodeURIComponent(snippet));
-          audio.volume = 1.0;
-          audio.preservesPitch = true;
-          audio.playbackRate = ttsGender === 'female' ? 1.35 : 1.28;
-          currentAudio = audio;
-          audio.play().catch(e => console.warn('Audio play blocked:', e));
-          return;
-        }
-
-        // For pure English replies, use browser SpeechSynthesis
-        if (!('speechSynthesis' in window)) return;
-        const utter = new SpeechSynthesisUtterance(cleanText);
-        utter.lang = 'en-US';
-        const voices = window.speechSynthesis.getVoices().filter(v => v.lang.toLowerCase().startsWith('en'));
-        let selectedVoice = ttsGender === 'female'
-          ? voices.find(v => /samantha|victoria|karen|zira|female|aria/i.test(v.name))
-          : voices.find(v => /daniel|alex|david|mark|male|fred/i.test(v.name));
-        if (selectedVoice) utter.voice = selectedVoice;
-        utter.pitch = ttsGender === 'female' ? 1.08 : 0.88;
-        utter.volume = 1.0;
-        utter.rate = ttsGender === 'female' ? 1.25 : 1.20;
-        window.speechSynthesis.speak(utter);
+        ttsQueue = splitTextIntoChunks(cleanText, isKhmer ? 175 : 220);
+        playNextChunk(sessionId, isKhmer);
       } catch (e) {
         console.warn('TTS Error:', e);
       }
