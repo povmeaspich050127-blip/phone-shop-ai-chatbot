@@ -1,0 +1,17 @@
+{
+  "ai_enabled": true,
+  "shop_name": "PMP Repair",
+  "shop_address": "សំណង់ 12 (ជិតផ្សារជីបម៉ុង សំណង់ 12)",
+  "shop_map_url": "https://maps.app.goo.gl/7oZeRryd3fs2MQjQ7?g_st=ic",
+  "shop_phone": "076 345 6726 (Cellcard)",
+  "shop_telegram": "@Povmeaspich",
+  "business_hours": "8:00 AM - 8:00 PM (រៀងរាល់ថ្ងៃ)",
+  "auto_pause_keywords": [
+    "ជួបជាង",
+    "ជួបម្ចាស់ហាង",
+    "តវ៉ា",
+    "complaint",
+    "admin",
+    "owner"
+  ]
+}
