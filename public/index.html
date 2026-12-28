@@ -658,9 +658,25 @@
                 });
                 const data = await res.json();
                 if (data && data.text && inputEl) {
-                  inputEl.value = data.text;
-                  if (typeof sendMsg === 'function') sendMsg();
-                  else if (typeof sendMessage === 'function') sendMessage();
+                  inputEl.value = data.text.trim();
+                  inputEl.dispatchEvent(new Event('input', { bubbles: true }));
+                  inputEl.dispatchEvent(new Event('change', { bubbles: true }));
+                  setTimeout(() => {
+                    if (typeof sendMsg === 'function') {
+                      sendMsg();
+                    } else if (typeof sendMessage === 'function') {
+                      sendMessage();
+                    } else {
+                      const sendBtn = document.getElementById('sendBtn')
+                        || document.querySelector('button[type="submit"], button.btn-send, button[onclick*="send"]');
+                      if (sendBtn) {
+                        sendBtn.click();
+                      } else {
+                        const form = inputEl.closest('form');
+                        if (form) form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+                      }
+                    }
+                  }, 150);
                 }
               } catch (err) {
                 console.error('STT error:', err);
