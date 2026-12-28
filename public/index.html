@@ -532,17 +532,10 @@
       if (isKhmer) {
         currentAudio.src = '/api/tts?lang=km&gender=' + ttsGender + '&text=' + encodeURIComponent(chunk);
         currentAudio.volume = 1.0;
-        if (ttsGender === 'male') {
-          currentAudio.preservesPitch = false;
-          currentAudio.mozPreservesPitch = false;
-          currentAudio.webkitPreservesPitch = false;
-          currentAudio.playbackRate = 0.85;
-        } else {
-          currentAudio.preservesPitch = true;
-          currentAudio.mozPreservesPitch = true;
-          currentAudio.webkitPreservesPitch = true;
-          currentAudio.playbackRate = 1.32;
-        }
+        currentAudio.preservesPitch = true;
+        currentAudio.mozPreservesPitch = true;
+        currentAudio.webkitPreservesPitch = true;
+        currentAudio.playbackRate = 1.32;
         currentAudio.onended = () => {
           if (sessionId !== ttsSessionId) return;
           ttsQueue.shift();
@@ -568,8 +561,8 @@
           : voices.find(v => /daniel|alex|david|mark|male|fred/i.test(v.name));
         if (selectedVoice) utter.voice = selectedVoice;
         utter.volume = 1.0;
-        utter.pitch = ttsGender === 'female' ? 1.08 : 0.86;
-        utter.rate = ttsGender === 'female' ? 1.25 : 1.18;
+        utter.pitch = 1.08;
+        utter.rate = 1.25;
         utter.onend = () => {
           if (sessionId !== ttsSessionId) return;
           ttsQueue.shift();
