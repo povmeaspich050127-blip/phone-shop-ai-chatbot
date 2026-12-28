@@ -487,10 +487,13 @@
       };
 
       recognition.onerror = (event) => {
-        if (event.error === 'service-not-allowed') {
-          alert('សូមបើក "Enable Dictation" ក្នុង Settings > General > Keyboard លើ iPhone របស់អ្នក ហើយប្រើ Safari ឬ Chrome ដើម្បីនិយាយ។');
-        } else if (event.error === 'not-allowed') {
-          alert('សូមចុច Allow Microphone នៅលើ Browser របស់អ្នកជាមុនសិន។');
+        if (event.error === 'service-not-allowed' || event.error === 'not-allowed') {
+          const inputEl = document.getElementById('msgInput') || document.querySelector('input[type="text"], textarea');
+          if (inputEl) {
+            inputEl.focus();
+            inputEl.placeholder = 'ចុចរូប 🎤 លើ Keyboard iPhone ដើម្បីនិយាយ...';
+          }
+          console.warn('iOS blocked Web SpeechRecognition:', event.error);
         } else {
           console.warn('Speech error:', event.error);
         }
