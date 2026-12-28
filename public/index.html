@@ -529,15 +529,104 @@
       }, 10000);
     }
 
-    function toggleVoice() {
-      const btn = document.getElementById('voiceBtn');
-      const input = document.getElementById('testInput');
-      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    
+    // -----------------------------------------
+    // Universal Voice Input (MediaRecorder + /api/stt)
+    // Works on iPhone Safari, Android & Desktop
+    // -----------------------------------------
+    let mediaRecorder = null;
+    let audioChunks = [];
+    let isRecording = false;
+    let recordingStream = null;
 
-      if (!SpeechRecognition) {
-        setStatusPanel('⚠️ Browser មិនគាំទ្រ Voice ទេ (សូមប្រើ Chrome)', '', 'error');
+    async function toggleVoice() {
+      stopSpeaking();
+      const voiceBtn = document.getElementById('voiceBtn') || document.querySelector('button[onclick*="toggleVoice"]');
+      const inputEl = document.getElementById('msgInput') || document.querySelector('input[type="text"], textarea');
+
+      if (isRecording && mediaRecorder) {
+        try { mediaRecorder.stop(); } catch (e) {}
         return;
       }
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        alert('Browser របស់អ្នកមិនគាំទ្រការថតសំឡេងទេ សូមបើកលើ Safari ឬ Chrome ។');
+        return;
+      }
+
+      try {
+        recordingStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        audioChunks = [];
+
+        // Pick best supported mimeType (iOS Safari prefers audio/mp4, Chrome prefers audio/webm)
+        let mimeType = '';
+        if (window.MediaRecorder && MediaRecorder.isTypeSupported) {
+          if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) mimeType = 'audio/webm;codecs=opus';
+          else if (MediaRecorder.isTypeSupported('audio/webm')) mimeType = 'audio/webm';
+          else if (MediaRecorder.isTypeSupported('audio/mp4')) mimeType = 'audio/mp4';
+        }
+
+        mediaRecorder = mimeType
+          ? new MediaRecorder(recordingStream, { mimeType })
+          : new MediaRecorder(recordingStream);
+
+        mediaRecorder.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) audioChunks.push(e.data);
+        };
+
+        mediaRecorder.onstop = async () => {
+          isRecording = false;
+          if (voiceBtn) voiceBtn.textContent = '⏳...';
+          if (recordingStream) {
+            recordingStream.getTracks().forEach(t => t.stop());
+            recordingStream = null;
+          }
+
+          try {
+            const actualMime = mediaRecorder.mimeType || mimeType || 'audio/webm';
+            const blob = new Blob(audioChunks, { type: actualMime });
+            if (blob.size < 200) {
+              if (voiceBtn) voiceBtn.textContent = '🎤 Voice';
+              return;
+            }
+
+            const reader = new FileReader();
+            reader.onloadend = async () => {
+              const base64Data = String(reader.result || '').split(',')[1];
+              try {
+                const res = await fetch('/api/stt', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ audioBase64: base64Data, mimeType: actualMime })
+                });
+                const data = await res.json();
+                if (data && data.text && inputEl) {
+                  inputEl.value = data.text;
+                  // Auto-send immediately after transcribing!
+                  if (typeof sendMsg === 'function') sendMsg();
+                  else if (typeof sendMessage === 'function') sendMessage();
+                }
+              } catch (err) {
+                console.error('STT upload error:', err);
+              } finally {
+                if (voiceBtn) voiceBtn.textContent = '🎤 Voice';
+              }
+            };
+            reader.readAsDataURL(blob);
+          } catch (e) {
+            if (voiceBtn) voiceBtn.textContent = '🎤 Voice';
+          }
+        };
+
+        mediaRecorder.start();
+        isRecording = true;
+        if (voiceBtn) voiceBtn.textContent = '🔴 ឈប់';
+      } catch (err) {
+        console.warn('Microphone access denied or error:', err);
+        alert('សូមចុច Allow Microphone ដើម្បីនិយាយជាមួយ AI ។');
+      }
+    }
+
 
       if (isRecording && recognition) {
         clearVoiceTimers();

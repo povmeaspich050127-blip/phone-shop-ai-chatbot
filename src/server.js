@@ -21,7 +21,7 @@ const PORT = process.env.PORT || 3000;
 const VERIFY_TOKEN = process.env.FB_VERIFY_TOKEN || 'my_secret_verify_token_123';
 
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '15mb' }));
 app.use(express.static(path.join(__dirname, '../public')));
 
 // --------------------------------------------------
@@ -203,6 +203,55 @@ app.get('/api/tts', async (req, res) => {
   } catch (err) {
     console.error('TTS error:', err);
     res.status(500).send('TTS error');
+  }
+});
+
+
+// Speech-to-Text endpoint using Gemini API (works on iPhone Safari, Android & Desktop)
+app.post('/api/stt', async (req, res) => {
+  try {
+    const { audioBase64, mimeType } = req.body || {};
+    if (!audioBase64) return res.status(400).json({ error: 'Missing audio data' });
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+    if (!apiKey) return res.status(500).json({ error: 'GEMINI_API_KEY is not configured' });
+
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+    const body = {
+      contents: [{
+        parts: [
+          {
+            text: 'Transcribe the spoken audio accurately. If spoken in Khmer, output ONLY the exact Khmer text. If spoken in English, output ONLY the exact English text. Do NOT add quotes, explanations, or extra text.'
+          },
+          {
+            inline_data: {
+              mime_type: (mimeType || 'audio/webm').split(';')[0],
+              data: audioBase64
+            }
+          }
+        ]
+      }]
+    };
+
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+
+    if (!response.ok) {
+      const errText = await response.text();
+      console.error('Gemini STT error:', errText);
+      return res.status(502).json({ error: 'STT failed' });
+    }
+
+    const data = await response.json();
+    const transcript = (data?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+    res.json({ text: transcript });
+  } catch (err) {
+    console.error('STT server error:', err);
+    res.status(500).json({ error: 'STT server error' });
   }
 });
 
