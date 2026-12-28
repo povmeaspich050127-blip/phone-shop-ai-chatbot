@@ -600,24 +600,55 @@
       } catch (e) {}
     }, { once: true });
 
-    // Universal Voice Input (MediaRecorder + /api/stt)
+    // Universal Voice Input (MediaRecorder + /api/stt) - Reset-safe & Timeout-safe
     let mediaRecorder = null;
     let audioChunks = [];
     isRecording = false;
     let recordingStream = null;
+
+    function releaseMic() {
+      isRecording = false;
+      if (recordingStream) {
+        try { recordingStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+        recordingStream = null;
+      }
+      mediaRecorder = null;
+    }
+
+    function resetVoiceBtn() {
+      const voiceBtn = document.getElementById('voiceBtn') || document.querySelector('button[onclick*="toggleVoice"]');
+      if (voiceBtn) {
+        voiceBtn.textContent = '🎤 Voice';
+        voiceBtn.disabled = false;
+      }
+    }
+
+    // Release microphone cleanly if user refreshes or leaves the page
+    window.addEventListener('beforeunload', releaseMic);
+    window.addEventListener('pagehide', releaseMic);
 
     window.toggleVoice = async function() {
       stopSpeaking();
       const voiceBtn = document.getElementById('voiceBtn') || document.querySelector('button[onclick*="toggleVoice"]');
       const inputEl = document.getElementById('msgInput') || document.querySelector('input[type="text"], textarea');
 
-      if (isRecording && mediaRecorder) {
+      // STOP recording
+      if (isRecording && mediaRecorder && mediaRecorder.state !== 'inactive') {
         isRecording = false;
         if (voiceBtn) voiceBtn.textContent = '⏳...';
+        const mr = mediaRecorder;
         setTimeout(() => {
-          try { if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop(); } catch (e) {}
-        }, 450);
+          try { if (mr && mr.state !== 'inactive') mr.stop(); } catch (e) {
+            releaseMic();
+            resetVoiceBtn();
+          }
+        }, 400);
         return;
+      }
+
+      // Safety reset if stuck in bad state
+      if (isRecording || recordingStream) {
+        releaseMic();
       }
 
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -629,81 +660,103 @@
         recordingStream = await navigator.mediaDevices.getUserMedia({
           audio: {
             channelCount: 1,
-            sampleRate: 16000,
             echoCancellation: true,
             noiseSuppression: true,
             autoGainControl: true
           }
         });
         audioChunks = [];
+
         let mimeType = '';
         if (window.MediaRecorder && MediaRecorder.isTypeSupported) {
           if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) mimeType = 'audio/webm;codecs=opus';
           else if (MediaRecorder.isTypeSupported('audio/webm')) mimeType = 'audio/webm';
           else if (MediaRecorder.isTypeSupported('audio/mp4')) mimeType = 'audio/mp4';
         }
+
         const recOptions = { audioBitsPerSecond: 32000 };
         if (mimeType) recOptions.mimeType = mimeType;
-        mediaRecorder = new MediaRecorder(recordingStream, recOptions);
+
+        try {
+          mediaRecorder = new MediaRecorder(recordingStream, recOptions);
+        } catch (e) {
+          mediaRecorder = new MediaRecorder(recordingStream);
+        }
+
+        const actualMime = mediaRecorder.mimeType || mimeType || 'audio/mp4';
 
         mediaRecorder.ondataavailable = (e) => {
           if (e.data && e.data.size > 0) audioChunks.push(e.data);
         };
 
+        mediaRecorder.onerror = () => {
+          releaseMic();
+          resetVoiceBtn();
+        };
+
         mediaRecorder.onstop = async () => {
-          isRecording = false;
+          const chunksCopy = audioChunks.slice();
+          audioChunks = [];
+          releaseMic();
           if (voiceBtn) voiceBtn.textContent = '⏳...';
-          if (recordingStream) {
-            recordingStream.getTracks().forEach(t => t.stop());
-            recordingStream = null;
-          }
+
           try {
-            const actualMime = mediaRecorder.mimeType || mimeType || 'audio/webm';
-            const blob = new Blob(audioChunks, { type: actualMime });
-            if (blob.size < 200) {
-              if (voiceBtn) voiceBtn.textContent = '🎤 Voice';
+            const blob = new Blob(chunksCopy, { type: actualMime });
+            if (blob.size < 150) {
+              resetVoiceBtn();
               return;
             }
-            const reader = new FileReader();
-            reader.onloadend = async () => {
-              const base64Data = String(reader.result || '').split(',')[1];
-              try {
-                const res = await fetch('/api/stt', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ audioBase64: base64Data, mimeType: actualMime })
-                });
-                const data = await res.json();
-                if (data && data.text && inputEl) {
-                  inputEl.value = data.text.trim();
-                  inputEl.dispatchEvent(new Event('input', { bubbles: true }));
-                  inputEl.dispatchEvent(new Event('change', { bubbles: true }));
-                  setTimeout(() => {
-                    if (typeof sendMsg === 'function') {
-                      sendMsg();
-                    } else if (typeof sendMessage === 'function') {
-                      sendMessage();
-                    } else {
-                      const sendBtn = document.getElementById('sendBtn')
-                        || document.querySelector('button[type="submit"], button.btn-send, button[onclick*="send"]');
-                      if (sendBtn) {
-                        sendBtn.click();
-                      } else {
-                        const form = inputEl.closest('form');
-                        if (form) form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
-                      }
-                    }
-                  }, 150);
-                }
-              } catch (err) {
-                console.error('STT error:', err);
-              } finally {
-                if (voiceBtn) voiceBtn.textContent = '🎤 Voice';
+
+            const base64Data = await new Promise((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onloadend = () => {
+                const res = String(reader.result || '');
+                const idx = res.indexOf(',');
+                resolve(idx >= 0 ? res.slice(idx + 1) : '');
+              };
+              reader.onerror = () => reject(new Error('FileReader error'));
+              reader.readAsDataURL(blob);
+            });
+
+            if (!base64Data) {
+              resetVoiceBtn();
+              return;
+            }
+
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 15000);
+
+            const res = await fetch('/api/stt', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ audioBase64: base64Data, mimeType: actualMime }),
+              signal: controller.signal
+            });
+            clearTimeout(timeoutId);
+
+            if (!res.ok) throw new Error('STT HTTP ' + res.status);
+            const data = await res.json();
+
+            if (data && data.text && data.text.trim() && inputEl) {
+              inputEl.value = data.text.trim();
+              inputEl.dispatchEvent(new Event('input', { bubbles: true }));
+              inputEl.dispatchEvent(new Event('change', { bubbles: true }));
+
+              // Auto-send immediately
+              const sendBtn = document.getElementById('sendBtn')
+                || document.querySelector('button[type="submit"], button.btn-send, button[onclick*="send"]');
+              if (sendBtn) {
+                sendBtn.click();
+              } else if (typeof sendMsg === 'function') {
+                sendMsg();
+              } else if (typeof sendMessage === 'function') {
+                sendMessage();
               }
-            };
-            reader.readAsDataURL(blob);
-          } catch (e) {
-            if (voiceBtn) voiceBtn.textContent = '🎤 Voice';
+            }
+          } catch (err) {
+            console.error('STT error:', err);
+          } finally {
+            resetVoiceBtn();
           }
         };
 
@@ -711,9 +764,12 @@
         isRecording = true;
         if (voiceBtn) voiceBtn.textContent = '🔴 ឈប់';
       } catch (err) {
+        releaseMic();
+        resetVoiceBtn();
         alert('សូមចុច Allow Microphone ដើម្បីនិយាយជាមួយ AI ។');
       }
     };
+  
 
   </script>
 </body>
