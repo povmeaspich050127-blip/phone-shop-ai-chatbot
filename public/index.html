@@ -361,11 +361,14 @@
       if (!ttsEnabled || !('speechSynthesis' in window)) return;
       try {
         window.speechSynthesis.cancel();
-        // Clean markdown symbols and URLs so AI speaks naturally
+        // Clean URLs, markdown, emojis, and extra symbols for smooth natural speech
         const cleanText = String(text || '')
           .replace(/https?:\/\/\S+/g, '')
-          .replace(/[*_#~`>]/g, '')
-          .replace(/[📍🗺️📞��🚚📱💰🙏✨😊⏳✅❌⚪⚠️🎤⏹🌐]/g, '')
+          .replace(/[*_#~`>\-•]+/g, ' ')
+          .replace(/[()\[\]{}]/g, ', ')
+          .replace(/[📍🗺️📞💬🚚📱💰🙏✨😊⏳✅❌⚪⚠️🎤⏹🌐👩👨🔊🔇]/g, '')
+          .replace(/\n+/g, '. ')
+          .replace(/\s{2,}/g, ' ')
           .trim();
         if (!cleanText) return;
 
@@ -390,13 +393,13 @@
 
         if (selectedVoice) utter.voice = selectedVoice;
 
-        // Soft, comforting tone settings
+        // Smooth, natural, comforting tone
         if (ttsGender === 'female') {
-          utter.pitch = 1.15; // សំឡេងស្រទន់ ផ្អែមល្ហែម (ស្រី)
-          utter.rate = 0.92;  // និយាយយឺតល្មម ស្រួលស្តាប់
+          utter.pitch = 1.05; // សំឡេងស្រទន់ ធម្មជាតិ មិនស្រួចពេក
+          utter.rate = 0.95;  // ល្បឿនល្មម ស្មូធ ស្រួលស្តាប់
         } else {
-          utter.pitch = 0.85; // សំឡេងទាប កក់ក្តៅ លួងលោម (ប្រុស)
-          utter.rate = 0.90;
+          utter.pitch = 0.90; // សំឡេងកក់ក្តៅ ធម្មជាតិ
+          utter.rate = 0.93;
         }
 
         window.speechSynthesis.speak(utter);
